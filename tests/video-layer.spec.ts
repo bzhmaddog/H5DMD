@@ -111,6 +111,41 @@ describe('VideoLayer playback control', () => {
         expect(video.play).toHaveBeenCalled()
     })
 
+    test('a blocked play() is logged and rolls the layer back so it can be retried', async () => {
+        const layer = new VideoLayer('v', 64, 16, new Options({ visible: true }))
+        const video = fakeVideo()
+        video.play = vi.fn().mockRejectedValue(new DOMException('autoplay blocked', 'NotAllowedError'))
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        layer.setVideo(video)
+
+        layer.play()
+        await new Promise(r => setTimeout(r, 0))
+
+        expect(errorSpy).toHaveBeenCalledWith('Layer[v] : Video playback failed', expect.any(DOMException))
+        expect(layer.isPlaying()).toBe(false)
+
+        // A retry is accepted instead of being refused as "already being played"
+        video.play = vi.fn().mockResolvedValue(undefined)
+        layer.play()
+        expect(video.play).toHaveBeenCalled()
+        expect(layer.isPlaying()).toBe(true)
+    })
+
+    test('a play() interrupted by pause() (AbortError) is ignored', async () => {
+        const layer = new VideoLayer('v', 64, 16, new Options({ visible: true }))
+        const video = fakeVideo()
+        video.play = vi.fn().mockRejectedValue(new DOMException('interrupted', 'AbortError'))
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        layer.setVideo(video)
+
+        layer.play()
+        layer.pause()
+        await new Promise(r => setTimeout(r, 0))
+
+        expect(errorSpy).not.toHaveBeenCalled()
+        expect(layer.isPlaying()).toBe(false)
+    })
+
     test('pause() pauses a playing video', () => {
         const layer = new VideoLayer('v', 64, 16, new Options({ visible: true }))
         const video = fakeVideo()

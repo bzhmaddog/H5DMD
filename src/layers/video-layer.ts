@@ -134,13 +134,31 @@ class VideoLayer extends BaseLayer {
             return
         }
 
+        const previousState = this._state
         this._state = VideoState.PLAYING
         this._internalAction = false
 
         this._startContentLoop(this.__renderFrame.bind(this))
-        this._video.play()
+        this._video.play()?.catch((err: unknown) => this._onPlayRejected(err, previousState))
 
         this._startRendering()
+    }
+
+    /**
+     * `video.play()` rejects when playback can't start (e.g. the browser's autoplay policy
+     * blocks it). Roll back to the previous state so a later play() isn't refused as
+     * "already being played". An AbortError just means pause()/stop() interrupted the
+     * pending play: that's expected and they already updated the state.
+     */
+    private _onPlayRejected(err: unknown, previousState: VideoState) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+
+        console.error(`Layer[${this.id}] : Video playback failed`, err)
+        if (this._state === VideoState.PLAYING) {
+            this._state = previousState
+            this._stopContentLoop()
+            this._stopRendering()
+        }
     }
 
     private _pause(isInternal: boolean = false) {
