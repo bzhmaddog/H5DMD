@@ -43,14 +43,14 @@ describe('SpritesLayer', () => {
     test('createSprite rejects when no animations are provided', async () => {
         const layer = new SpritesLayer('s', 64, 16)
 
-        await expect(layer.createSprite('hero', sheet(), 0, 0, [], '0', '0')).rejects.toMatch(/No animations/)
+        await expect(layer.createSprite('hero', sheet(), 0, 0, [], '0', '0')).rejects.toThrow(/No animations/)
     })
 
     test('createSprite rejects a duplicate id', async () => {
         const layer = new SpritesLayer('s', 64, 16)
         await layer.createSprite('hero', sheet(), 0, 0, animations, '0', '0')
 
-        await expect(layer.createSprite('hero', sheet(), 0, 0, animations, '0', '0')).rejects.toMatch(/already exists/)
+        await expect(layer.createSprite('hero', sheet(), 0, 0, animations, '0', '0')).rejects.toThrow(/already exists/)
     })
 
     test('addSprite resolves percentage positions against the layer size', () => {
