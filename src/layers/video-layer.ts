@@ -20,6 +20,8 @@ class VideoLayer extends BaseLayer {
     private _pauseListeners: Array<(layer: VideoLayer) => void> = []
     private _stopListeners: Array<(layer: VideoLayer) => void> = []
     private _internalAction: boolean
+    // Incremented on each play() so a late rejection from an older play() can be ignored
+    private _playGen = 0
 
     private _state: VideoState = VideoState.STOPPED
 
@@ -134,31 +136,41 @@ class VideoLayer extends BaseLayer {
             return
         }
 
-        const previousState = this._state
+        const rollback = { state: this._state, internalAction: this._internalAction, gen: ++this._playGen }
         this._state = VideoState.PLAYING
         this._internalAction = false
 
         this._startContentLoop(this.__renderFrame.bind(this))
-        this._video.play()?.catch((err: unknown) => this._onPlayRejected(err, previousState))
+        this._video.play()?.catch((err: unknown) => this._onPlayRejected(err, rollback))
 
         this._startRendering()
     }
 
     /**
      * `video.play()` rejects when playback can't start (e.g. the browser's autoplay policy
-     * blocks it). Roll back to the previous state so a later play() isn't refused as
-     * "already being played". An AbortError just means pause()/stop() interrupted the
-     * pending play: that's expected and they already updated the state.
+     * blocks it, or the source fails). Roll back to the state before that play() so a later
+     * play() isn't refused as "already being played", and so a deferred autoplay is retried
+     * on the next show.
+     *
+     * Nothing is rolled back if the rejected play() is stale: a newer play() was issued since,
+     * or pause()/stop() already moved the state off PLAYING (the AbortError they cause is
+     * expected and not logged). An AbortError while still PLAYING (e.g. `video.load()` or a
+     * `src` change interrupted the play) is a real failure and is rolled back.
      */
-    private _onPlayRejected(err: unknown, previousState: VideoState) {
-        if (err instanceof DOMException && err.name === 'AbortError') return
+    private _onPlayRejected(err: unknown, rollback: { state: VideoState; internalAction: boolean; gen: number }) {
+        const stale = rollback.gen !== this._playGen || this._state !== VideoState.PLAYING
+        const aborted = err instanceof DOMException && err.name === 'AbortError'
 
-        console.error(`Layer[${this.id}] : Video playback failed`, err)
-        if (this._state === VideoState.PLAYING) {
-            this._state = previousState
-            this._stopContentLoop()
-            this._stopRendering()
-        }
+        if (!(stale && aborted)) console.error(`Layer[${this.id}] : Video playback failed`, err)
+        if (stale) return
+
+        this._state = rollback.state
+        this._internalAction = rollback.internalAction
+        this._stopContentLoop()
+        this._stopRendering()
+        // Keep the element in step with the layer; if the 'play' event already fired this
+        // also fires 'pause', notifying the pause listeners.
+        this._video.pause()
     }
 
     private _pause(isInternal: boolean = false) {
