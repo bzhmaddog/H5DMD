@@ -81,10 +81,10 @@ class SpritesLayer extends BaseLayer {
 
                     resolve(sprite)
                 } else {
-                    reject(`No animations provided for sprite ${id}`)
+                    reject(new Error(`No animations provided for sprite ${id}`))
                 }
             } else {
-                reject(`Sprite [${id}] already exists`)
+                reject(new Error(`Sprite [${id}] already exists`))
             }
         })
     }
